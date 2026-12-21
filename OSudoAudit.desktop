@@ -1,0 +1,13 @@
+#!/usr/bin/env xdg-open
+
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=OSudoAudit
+Comment=Offline sudoers / sudo policy auditor — Defaults, aliases, GTFOBins, CWE/ATT&CK
+Exec=OSudoAudit
+Icon=/usr/share/icons/Owl.png
+Terminal=true
+Categories=OCore;
+Keywords=OSudoAudit;owlsec;security;sudo;sudoers;privilege;audit;GTFOBins;
+StartupNotify=true
