@@ -8,7 +8,7 @@ version = "1.0"
 description = "Offline, strictly read-only sudoers policy auditor — parses Defaults, aliases, Runas specs, tags, digests and includes, runs 60+ checks mapped to CWE and MITRE ATT&CK with a GTFOBins-style knowledge base, with risk grade and TXT/MD/JSON/CSV/SARIF export"
 readme = "README.md"
 requires-python = ">=3.8"
-license = { text = "GPL-3.0" }
+license = { text = "GPL-3.0-only" }
 authors = [{ name = "khaled.s.haddad" }]
 keywords = ['sudo', 'sudoers', 'privilege-escalation', 'audit', 'hardening', 'owlsec']
 classifiers = [
