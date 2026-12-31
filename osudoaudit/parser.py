@@ -419,6 +419,19 @@ def _parse_runas(text: str) -> Dict[str, Any]:
             pass
     return {"users": users, "groups": groups, "raw": text}
 
+_TAG_SPLIT_RE = re.compile(r"(?<![\w/])(" + _TAG_RE.pattern[2:-3] + r"):(?=[^\s:])")
+
+
+def _spread_tags(text: str) -> str:
+    """'NOPASSWD:ALL' and '(ALL)ALL' with the blanks that sudo does not need."""
+    text = re.sub(r"^(\([^)]*\))(?=\S)", r"\1 ", text.strip())
+    while True:
+        spread = _TAG_SPLIT_RE.sub(r"\1: ", text)
+        if spread == text:
+            return text
+        text = spread
+
+
 def _parse_cmnd_list(tokens: List[str]) -> List[Dict[str, Any]]:
     cmds: List[Dict[str, Any]] = []
     tags: List[str] = []
@@ -531,7 +544,7 @@ def parse_userspec_line(line: str, source: str, lineno: int) -> Optional[Dict[st
     runas = {"users": [{"type": "user", "name": "root", "raw": "root", "negated": False}],
              "groups": [], "raw": "(root)"}
     cmnd_tokens: List[str]
-    rtoks = tokenize_ws(right)
+    rtoks = tokenize_ws(_spread_tags(right))
     if rtoks and rtoks[0].startswith("("):
         buf = rtoks[0]
         k = 1
@@ -1138,7 +1151,7 @@ def audit_aliases(policy: Dict[str, Any], findings: List[Dict[str, str]]) -> Non
                 used.add("Runas_Alias:" + (u.get("name") or ""))
         for c in rule.get("commands", []):
             path0 = c.get("command") or ""
-            if _ALIAS_NAME_RE.match(path0):
+            if _ALIAS_NAME_RE.match(path0) and path0 != "ALL":
                 used.add("Cmnd_Alias:" + path0)
 
     for kind, bucket in aliases.items():
@@ -1234,7 +1247,7 @@ def audit_includes_and_files(policy: Dict[str, Any], findings: List[Dict[str, st
             if bad:
                 findings.append(make_finding(
                     "SUDO-I002",
-                    evidence=path + " " + ", ".join(reason),
+                    evidence=", ".join(reason),
                     location=path))
 
 def audit_rules(policy: Dict[str, Any], findings: List[Dict[str, str]]) -> None:
@@ -1249,6 +1262,8 @@ def audit_rules(policy: Dict[str, Any], findings: List[Dict[str, str]]) -> None:
             location=policy.get("main", "")))
 
     for rule in policy.get("rules", []):
+        if all(u.get("name") in ("root", "0") and not u.get("negated") for u in rule.get("users", [])):
+            continue                    # a rule for root grants nothing root does not have
         loc = rule_location(rule)
         users = rule.get("users") or []
         hosts = rule.get("hosts") or []
@@ -1546,15 +1561,7 @@ def dedupe_findings(findings: List[Dict[str, str]]) -> List[Dict[str, str]]:
         out.append(f)
     return out
 
-def audit_policy(policy: Dict[str, Any]) -> Dict[str, Any]:
-    findings: List[Dict[str, str]] = []
-    findings.extend(policy.get("parse_errors") or [])
-    audit_includes_and_files(policy, findings)
-    audit_defaults(policy, findings)
-    audit_aliases(policy, findings)
-    audit_rules(policy, findings)
-    findings = dedupe_findings(findings)
-
+def score_findings(findings: List[Dict[str, str]]) -> Tuple[Dict[str, int], int, str]:
     counts = {s: 0 for s in SEVERITIES}
     for f in findings:
         counts[f.get("severity", "info")] = counts.get(f.get("severity", "info"), 0) + 1
@@ -1570,7 +1577,18 @@ def audit_policy(policy: Dict[str, Any]) -> Dict[str, Any]:
         grade = "E"
     elif counts.get("high", 0) >= 4 and grade in ("A+", "A", "B"):
         grade = "D"
+    return counts, score, grade
 
+def audit_policy(policy: Dict[str, Any]) -> Dict[str, Any]:
+    findings: List[Dict[str, str]] = []
+    findings.extend(policy.get("parse_errors") or [])
+    audit_includes_and_files(policy, findings)
+    audit_defaults(policy, findings)
+    audit_aliases(policy, findings)
+    audit_rules(policy, findings)
+    findings = dedupe_findings(findings)
+
+    counts, score, grade = score_findings(findings)
     report = {
         "tool": "OSudoAudit",
         "version": __version__,

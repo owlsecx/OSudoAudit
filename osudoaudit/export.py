@@ -1,6 +1,8 @@
 
 
 from __future__ import annotations
+from .accepted import accepted_text
+from .html_report import report_to_html
 from .deps import Any, Dict, List, Path, csv, datetime, io, json, subprocess, sys
 from .config import CONFIG, _APP_DIR
 from .constants import __author__, __version__, __website__
@@ -64,7 +66,7 @@ def report_to_txt(report: Dict[str, Any]) -> str:
         lines.append("  - " + s)
     lines.append("")
     lines.append("End of report.")
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines) + "\n" + accepted_text(report)
 
 def report_to_md(report: Dict[str, Any]) -> str:
     lines: List[str] = [
@@ -106,7 +108,7 @@ def report_to_md(report: Dict[str, Any]) -> str:
     for s in report.get("sources") or []:
         lines.append("- `" + s + "`")
     lines.append("")
-    return "\n".join(lines)
+    return "\n".join(lines) + accepted_text(report, "md")
 
 def report_to_json(report: Dict[str, Any]) -> str:
     # Drop the heavy nested policy object for export, keep a summary
@@ -223,6 +225,7 @@ _FORMATTERS = {
     "json": ("json", report_to_json),
     "csv": ("csv", report_to_csv),
     "sarif": ("sarif.json", report_to_sarif),
+    "html": ("html", report_to_html),
 }
 
 def offer_export(report: Dict[str, Any], label: str = "") -> None:
@@ -237,10 +240,11 @@ def offer_export(report: Dict[str, Any], label: str = "") -> None:
     print(f"  {color('[3]', C.GREEN)}  JSON")
     print(f"  {color('[4]', C.GREEN)}  CSV")
     print(f"  {color('[5]', C.GREEN)}  SARIF 2.1.0")
+    print(f"  {color('[6]', C.GREEN)}  HTML")
     fmt = input(color("  [»] Format [1]: ", C.CYAN)).strip() or "1"
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
     base = "osudoaudit-" + (label or "report") + "-" + ts
-    mapping = {"1": "txt", "2": "md", "3": "json", "4": "csv", "5": "sarif"}
+    mapping = {"1": "txt", "2": "md", "3": "json", "4": "csv", "5": "sarif", "6": "html"}
     key = mapping.get(fmt, "txt")
     ext, fn = _FORMATTERS[key]
     data = fn(report)

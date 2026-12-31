@@ -1,6 +1,16 @@
 
 
 from __future__ import annotations
+from .recognise import why_unknown
+from .compare import show_diff
+from .compare import read_report
+from .compare import compare_reports
+from .accepted import accepted_text
+from .accepted import apply_accepted
+from .accepted import load_accepted
+from .ui import _strip_ansi
+import io
+import contextlib
 from .deps import List, Optional, Path, argparse, os, sys
 from .config import CONFIG
 from .constants import __edition__, __version__
@@ -26,6 +36,8 @@ _EPILOG = """examples:
   OSudoAudit --gtfo [CLASS]   |  --list-rules
   OSudoAudit --scan --min-severity high --fail-on critical
   OSudoAudit --scan --format sarif -o out.sarif
+  OSudoAudit --scan -o report.html --accept accepted.json
+  OSudoAudit --scan --baseline old.json    what is new, what was resolved
   OSudoAudit --demo           # self-test (exit 3 on miss)
   OSudoAudit --no-color --scan
 """
@@ -58,7 +70,7 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--root", "-r", metavar="DIR",
                         help="offline collected filesystem root; remaps absolute includes")
     parser.add_argument("--scan", action="store_true",
-                        help="run the full audit and print the report")
+                        help="run the full audit and print the report (default with --file or --root)")
     parser.add_argument("--defaults", action="store_true",
                         help="dump parsed Defaults lines")
     parser.add_argument("--aliases", action="store_true",
@@ -78,9 +90,13 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
                         choices=["critical", "high", "medium", "low", "info"],
                         help="exit 2 if any finding reaches this severity (CI gate)")
     parser.add_argument("--format", choices=list(_FORMATTERS.keys()),
-                        help="export format (txt|md|json|csv|sarif)")
+                        help="export format (txt|md|json|csv|sarif|html)")
     parser.add_argument("-o", "--output", metavar="FILE",
                         help="write report to FILE")
+    parser.add_argument("--accept", metavar="FILE", help="JSON list of accepted findings (see the README)")
+    parser.add_argument("--baseline", metavar="OLD.json",
+                        help="audit, then show what is new and what was resolved since a saved report")
+    parser.add_argument("--compare", nargs=2, metavar=("OLD.json", "NEW.json"), help="compare two saved reports")
     parser.add_argument("--no-includes", action="store_true",
                         help="do not follow #include / #includedir")
     parser.add_argument("--max-depth", type=int, default=None,
@@ -106,6 +122,16 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
     if args.max_depth is not None:
         CONFIG["max_include_depth"] = max(0, min(32, args.max_depth))
 
+    by_name = Path(args.output).suffix.lower().lstrip(".") if args.output else ""
+    fmt = args.format or (by_name if by_name in _FORMATTERS else "txt")
+    if args.compare:
+        try:
+            diff = compare_reports(*(read_report(p) for p in args.compare))
+        except (OSError, ValueError) as e:
+            print(f"[ERROR] {e}", file=sys.stderr)
+            return 1
+        return show_diff(diff, fmt, args.output, args.fail_on or CONFIG.get("fail_on", "none"), _emit)
+
     # ── standalone info commands (no policy needed) ──
     if args.list_rules:
         render_rule_catalog()
@@ -117,9 +143,14 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
         return 0
 
     if args.demo:
-        return run_demo(verbose=not args.quiet)
+        if not args.output:
+            return run_demo(verbose=not args.quiet)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = run_demo(verbose=not args.quiet)
+        return _emit(_strip_ansi(buf.getvalue()), args.output) or rc
 
-    need_policy = args.scan or args.defaults or args.aliases or args.rules or args.format or args.output
+    need_policy = args.accept or args.baseline or args.file or args.root or args.scan or args.defaults or args.aliases or args.rules or args.format or args.output
     if not need_policy:
         # no action flags → help (unless we were meant to enter menu; CLI path only)
         parser.print_help()
@@ -130,6 +161,13 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
     if not sudoers and not root:
         sudoers = CONFIG.get("sudoers_path") or "/etc/sudoers"
 
+    accepted = []
+    if args.accept or CONFIG.get("accept_file"):
+        try:
+            accepted = load_accepted(args.accept or CONFIG["accept_file"])
+        except (OSError, ValueError) as e:
+            print(f"[ERROR] {e}", file=sys.stderr)
+            return 1
     try:
         policy = load_policy(
             sudoers=sudoers, root=root,
@@ -140,17 +178,26 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
         print("[ERROR] failed to load policy: " + str(e), file=sys.stderr)
         return 1
 
+    why = why_unknown(policy["main"])
+    if why:
+        print("[ERROR] not graded: " + policy["main"] + " (" + why + ")", file=sys.stderr)
+        return 1
     report = audit_policy(policy)
+    if accepted:
+        report = apply_accepted(report, accepted)
     _remember(report)
+    if args.baseline:
+        try:
+            diff = compare_reports(read_report(args.baseline), report)
+        except (OSError, ValueError) as e:
+            print(f"[ERROR] {e}", file=sys.stderr)
+            return 1
+        return show_diff(diff, fmt, args.output, args.fail_on or CONFIG.get("fail_on", "none"), _emit)
 
     min_sev = CONFIG.get("min_severity", "info")
 
     # Structured export takes precedence for -o / --format
     if args.format or args.output:
-        fmt = args.format or "txt"
-        if fmt not in _FORMATTERS:
-            print("[ERROR] unknown format " + fmt, file=sys.stderr)
-            return 1
         _ext, fn = _FORMATTERS[fmt]
         rc = _emit(fn(report), args.output)
     else:
@@ -169,6 +216,7 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
             render_rules(policy)
         if args.scan or not (args.defaults or args.aliases or args.rules):
             render_findings(report, min_sev=min_sev)
+            print(accepted_text(report), end="")
 
     # CI gate
     fail_on = CONFIG.get("fail_on") or args.fail_on

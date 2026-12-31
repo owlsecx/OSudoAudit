@@ -13,6 +13,7 @@ _CONFIG_FILE  = _APP_DIR / "config.json"
 _HISTORY_FILE = _APP_DIR / "history.json"
 
 _DEFAULT_CONFIG: Dict[str, Any] = {
+    "accept_file":      "",
     "sudoers_path":      "/etc/sudoers",
     "root_dir":          "",
     "follow_includes":   True,

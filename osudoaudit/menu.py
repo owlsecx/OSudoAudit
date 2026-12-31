@@ -1,6 +1,7 @@
 
 
 from __future__ import annotations
+from .interactive import module_compare
 from .deps import sys, time
 from .constants import __website__
 from .interactive import module_about, module_aliases, module_catalog, module_defaults, module_demo, module_findings, module_gtfo, module_rules, module_scan, module_settings
@@ -19,6 +20,7 @@ _MENU_ITEMS = [
     ("6",  C.MAGENTA, "GTFOBins Reference", "shell-escape capable commands"),
     ("7",  C.MAGENTA, "Rule Catalog",       "all SUDO-* checks with CWE/ATT&CK"),
     ("8",  C.MAGENTA, "Demo / Self-Test",   "generate + audit a temp tree"),
+    ("C",  C.CYAN,    "Compare Reports",    "what is new, what was resolved"),
     ("S",  C.YELLOW,  "Settings",           "paths, severity, save dir ..."),
     ("A",  C.YELLOW,  "About",              "version & methodology"),
     ("X",  C.RED,     "Exit",               ""),
@@ -33,6 +35,7 @@ _DISPATCH = {
     "6": module_gtfo,
     "7": module_catalog,
     "8": module_demo,
+    "C": module_compare,
     "S": module_settings,
     "A": module_about,
 }

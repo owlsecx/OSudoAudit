@@ -1,6 +1,7 @@
 
 
 from __future__ import annotations
+from .accepted import accepted_text
 from .deps import Any, Dict, List, Optional
 from .finding_model import SEVERITIES, sev_at_least, sev_label
 from .knowledge import GTFO, _GTFO_CLASS_NAMES
@@ -183,3 +184,4 @@ def render_report(report: Dict[str, Any], min_sev: str = "info",
         render_aliases(pol)
         render_rules(pol)
     render_findings(report, min_sev=min_sev)
+    print(accepted_text(report), end="")
